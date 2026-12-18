@@ -1,26 +1,102 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'">
-<title>划词本 · 本地测试</title>
-<style>
-*{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;background:#f6f4ee;color:#243b35;font:16px/1.5 system-ui,-apple-system,sans-serif} main{max-width:760px;margin:auto;padding:20px 16px 56px} header{padding:12px 0} h1{font-size:28px;margin:0} h2{font-size:21px;margin:0 0 12px} p{margin:8px 0} .muted{color:#63766e;font-size:14px} nav,.row{display:flex;gap:8px;flex-wrap:wrap} button,.file{border:0;border-radius:12px;padding:11px 15px;background:#dcebe2;color:#21483b;font:inherit;font-weight:650;cursor:pointer} button.primary,.file{background:#245d49;color:white} button:disabled{opacity:.45;cursor:default} .card{background:white;border:1px solid #e3ebe5;border-radius:18px;padding:18px;margin-top:14px;box-shadow:0 4px 16px #243b350a} input,textarea,select{display:block;width:100%;border:1px solid #cbdad0;border-radius:10px;padding:10px;font:inherit;margin:4px 0 12px} textarea{min-height:68px;resize:vertical} label{font-size:14px;font-weight:600} canvas{display:block;width:100%;height:auto;border-radius:10px;border:1px solid #d8e3da;touch-action:manipulation} .item{border:1px solid #d9e6dd;border-radius:12px;padding:12px;margin:10px 0} .item h3{margin:0 0 6px} .badge{font-size:12px;background:#f5ddbc;padding:2px 8px;border-radius:20px} #status,#feedback{min-height:24px} .file input{display:none}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f7f3">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'">
+  <title>划词本 · 拍照识词与复习</title>
+  <link rel="stylesheet" href="./style.css?v=2">
 </head>
-<body><main>
-<header><span class="badge">本地测试版</span><h1>划词本</h1><p class="muted">把阅读里的词，带到复习里。</p></header>
-<nav><button data-tab="scanPane">拍照识词</button><button data-tab="bookPane">单词本</button><button data-tab="reviewPane">刷单词</button></nav>
-<section id="scanPane" class="card">
-<h2>① 选择图片</h2><p class="muted">选图后用画笔直接划过目标词，再点识别。画笔关闭时可滚动；标完后核对匹配结果和原句。识别和匹配可能有错漏，可在词列表中补选或取消。图片在此页面处理，不会保存到词库。</p>
-<div class="row"><label class="file">拍照或选图<input id="file" type="file" accept="image/*"></label><button id="sample">生成模拟图</button><button id="scan" class="primary" disabled>识别并匹配</button></div>
-<p id="status" role="status">先选择一张图片。</p><canvas id="source" hidden></canvas><canvas id="preview" hidden></canvas>
-<div id="confirmArea" hidden><h2>② 核对并修改</h2><p class="muted">画笔匹配到的词已勾选，可在下方词列表点选增减。重新画笔会重算勾选；同一行相邻选词会合成词组。释义需自己填写，词和句子可修正。</p><div id="results"></div><button id="save" class="primary">OK，加入单词本</button></div>
-</section>
-<section id="bookPane" class="card" hidden><h2>单词本</h2><p class="muted">数据仅保存在当前浏览器。清除浏览器数据会丢失，请定期导出备份。</p><div class="row"><button id="export">导出备份</button></div><div id="booklist"></div>
-<details><summary>手动添加</summary><label>单词或词组<input id="manualWord"></label><label>释义<input id="manualMeaning"></label><label>原句<textarea id="manualSentence"></textarea></label><button id="manualSave">加入单词本</button></details></section>
-<section id="reviewPane" class="card" hidden><h2>刷单词</h2><label>练习方式<select id="mode"><option value="sentence">原句填空</option><option value="spelling">看释义拼写</option></select></label><p id="reviewPrompt"></p><div class="row"><button id="speak">听发音</button></div><label>答案<input id="answer" autocomplete="off" autocapitalize="off"></label><div class="row"><button id="check" class="primary">检查</button><button id="next">下一个</button></div><p id="feedback" role="status"></p></section>
-<p class="muted">测试版：自动识别可能漏选或误选；请在入库前核对。尚未验证手机兼容性。</p>
-</main><script src="./node_modules/tesseract.js/dist/tesseract.min.js"></script><script src="./app.js"></script></body></html>
-
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M6 9l2 .5M6 13l2 .5"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="M5 7h2l2-3h6l2 3h2q3 0 3 3v7q0 3-3 3H5q-3 0-3-3v-7q0-3 3-3Z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="repeat" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 8v5l3 2"/></symbol>
+  <symbol id="move" viewBox="0 0 24 24"><path d="M12 2v20m-4-4 4 4 4-4M8 6l4-4 4 4M2 12h20m-4-4 4 4-4 4M6 8l-4 4 4 4"/></symbol>
+  <symbol id="penIcon" viewBox="0 0 24 24"><path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1zM14 5l5 5M4 15l5 5"/></symbol>
+  <symbol id="undoIcon" viewBox="0 0 24 24"><path d="M8 5 3 10l5 5M3 10h12a5 5 0 0 1 0 10h-4"/></symbol>
+  <symbol id="clearIcon" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+  <symbol id="focus" viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4m0 8v4h-5M8 20H3v-4m1-4h16"/></symbol>
+</svg>
+<main>
+  <header>
+    <div class="brand"><svg aria-hidden="true"><use href="#book"/></svg></div>
+    <h1>划词本</h1>
+    <span id="count"></span>
+  </header>
+  <nav aria-label="主要功能">
+    <button data-tab="scanPane" aria-current="page"><svg aria-hidden="true"><use href="#camera"/></svg>拍照识词</button>
+    <button data-tab="bookPane"><svg aria-hidden="true"><use href="#book"/></svg>单词本</button>
+    <button data-tab="reviewPane"><svg aria-hidden="true"><use href="#repeat"/></svg>刷单词</button>
+  </nav>
+  <section id="scanPane" class="card">
+    <div id="intro">
+      <h2>从书页里收词</h2>
+      <p class="muted">选图后，用画笔划过单词或短语，再识别并核对原句。</p>
+    </div>
+    <div class="row" id="picker">
+      <label class="file"><svg aria-hidden="true"><use href="#camera"/></svg><span id="pickText">拍照或选图</span><input id="file" type="file" accept="image/*"></label>
+      <button id="sample">试用示例图</button>
+      <div id="crop" class="segments" role="group" aria-label="选择书页范围" hidden>
+        <button data-part="0" aria-pressed="true">整图</button>
+        <button data-part="1" aria-pressed="false">左栏</button>
+        <button data-part="2" aria-pressed="false">右栏</button>
+      </div>
+    </div>
+    <canvas id="source" hidden></canvas>
+    <div id="editor" hidden>
+      <div class="tools">
+        <div class="toolRow">
+          <div class="segments" role="group" aria-label="图片操作">
+            <button id="browse" aria-pressed="true"><svg aria-hidden="true"><use href="#move"/></svg>浏览</button>
+            <button id="pen" aria-pressed="false"><svg aria-hidden="true"><use href="#penIcon"/></svg>画笔</button>
+          </div>
+          <button id="undo" title="撤销一笔" disabled><svg aria-hidden="true"><use href="#undoIcon"/></svg>撤销</button>
+          <button id="clear" title="清空笔迹" disabled><svg aria-hidden="true"><use href="#clearIcon"/></svg>清空</button>
+        </div>
+        <div class="hint"><span id="modeHint" aria-live="polite"></span><span id="markCount"></span></div>
+      </div>
+      <canvas id="preview" aria-label="书页预览"></canvas>
+    </div>
+    <p id="status" role="status"></p>
+    <button id="scan" class="primary wide" hidden disabled><svg aria-hidden="true"><use href="#focus"/></svg>识别并匹配</button>
+    <div id="confirmArea" hidden>
+      <h2>核对选词 <span id="selectedCount"></span></h2>
+      <p class="muted">同一行相邻的词会合成词组。请核对原句，补充释义后再保存。</p>
+      <details id="choices">
+        <summary>展开词列表，补选或取消</summary>
+        <div class="row" id="tokens"></div>
+      </details>
+      <div id="results"></div>
+      <button id="save" class="primary wide">OK，加入单词本</button>
+    </div>
+    <p class="muted" id="privacy">照片只在当前页面识别，不存入单词本。</p>
+  </section>
+  <section id="bookPane" class="card" hidden>
+    <h2>单词本</h2>
+    <p class="muted">词条保存在当前浏览器，请定期导出备份。</p>
+    <div class="row"><button id="export">导出备份</button></div>
+    <details>
+      <summary>手动添加</summary>
+      <label>单词或词组<input id="manualWord"></label>
+      <label>释义<input id="manualMeaning"></label>
+      <label>原句<textarea id="manualSentence"></textarea></label>
+      <button id="manualSave" class="primary">加入单词本</button>
+    </details>
+    <div id="booklist"></div>
+  </section>
+  <section id="reviewPane" class="card" hidden>
+    <h2>刷单词</h2>
+    <label>练习方式<select id="mode"><option value="sentence">原句填空</option><option value="spelling">看释义拼写</option></select></label>
+    <p id="reviewPrompt"></p>
+    <div class="row"><button id="speak">听发音</button></div>
+    <label>答案<input id="answer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+    <div class="row"><button id="check" class="primary">检查</button><button id="next">下一个</button></div>
+    <p id="feedback" role="status"></p>
+  </section>
+</main>
+<script src="./node_modules/tesseract.js/dist/tesseract.min.js"></script>
+<script src="./app.js?v=2"></script>
+</body>
+</html>

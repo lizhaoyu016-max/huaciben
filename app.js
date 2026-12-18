@@ -5,31 +5,359 @@ let words = [], drafts = {}, groups = [], busy = false, reviewIndex = 0;
 const KEY = 'huaciben-local-v1';
 let book = [];
 try { const saved = JSON.parse(localStorage.getItem(KEY) || '[]'); if (Array.isArray(saved)) book = saved; } catch(e) { $('status').textContent = '词库读取失败，请检查浏览器存储。'; }
-function persist() { try { localStorage.setItem(KEY, JSON.stringify(book)); return true; } catch(e) { alert('保存失败：浏览器存储不可用或空间不足。'); return false; } }
-const marks=[]; let penOn=true, activeStroke=null; const tools=document.createElement('div'), penBtn=document.createElement('button'), undoBtn=document.createElement('button'), clearBtn=document.createElement('button'); tools.className='row'; [penBtn,undoBtn,clearBtn].forEach(b=>{b.type='button'; tools.appendChild(b);}); undoBtn.textContent='撤销一笔'; clearBtn.textContent='清除标记'; function setPen(){penBtn.textContent=penOn?'画笔开：划过目标词':'画笔关：可滚动'; preview.style.touchAction=penOn?'none':'auto';} penBtn.onclick=()=>{penOn=!penOn; setPen();}; undoBtn.onclick=()=>{if(busy||!marks.length)return; marks.pop(); updateMarks();}; clearBtn.onclick=()=>{if(busy)return; marks.length=0; updateMarks();}; $('status').before(tools); setPen(); function markHit(b){return marks.some(path=>path.some(p=>p.x>=b.x0-1 && p.x<=b.x1+1 && p.y>=b.y0-1 && p.y<=b.y1+1));} function updateMarks(){if(words.length){for(const w of words) w.selected=markHit(w.bbox); renderResults();} draw();}
-function resetImage() { marks.length=0; activeStroke=null; words=[]; drafts={}; groups=[]; $('confirmArea').hidden=true; $('scan').disabled=false; preview.hidden=false; preview.width=src.width; preview.height=src.height; draw(); $('status').textContent='图片已就绪，点击识别。'; }
-$('sample').onclick = () => { if(busy)return; src.width=1000; src.height=200; sx.fillStyle='white'; sx.fillRect(0,0,1000,200); sx.font='48px Georgia'; const left=50, base=110, before=sx.measureText('The ').width, width=sx.measureText('vivid').width; sx.fillStyle='#ffed56'; sx.fillRect(left+sx.measureText('The vivid ').width,base-45,sx.measureText('colors').width,55); sx.fillStyle='#111'; sx.fillRect(left+before,base+5,width,3); sx.fillStyle='#111'; sx.fillText('The vivid colors shine.',left,base); rememberImage(); resetImage(); };
-$('file').onchange = e => { const f=e.target.files[0]; if(!f || busy)return; const url=URL.createObjectURL(f), img=new Image(); img.onload=()=>{ const scale=Math.min(1,2200/Math.max(img.naturalWidth,img.naturalHeight)); src.width=Math.max(1,Math.round(img.naturalWidth*scale)); src.height=Math.max(1,Math.round(img.naturalHeight*scale)); sx.drawImage(img,0,0,src.width,src.height); rememberImage(); URL.revokeObjectURL(url); resetImage(); }; img.onerror=()=>{ URL.revokeObjectURL(url); $('status').textContent='无法读取这张图片。'; }; img.src=url; e.target.value=''; };
-const original=document.createElement('canvas'); original.width=0; original.height=0; function rememberImage(){original.width=src.width;original.height=src.height;original.getContext('2d').drawImage(src,0,0);} const cropRow=document.createElement('div'); cropRow.className='row'; const cropLabel=document.createElement('span'); cropLabel.textContent='双栏图可选一半；切换会重置未保存结果：'; cropRow.appendChild(cropLabel); for(const [label,part] of [['整图',0],['左半',1],['右半',2]]){ const b=document.createElement('button'); b.type='button'; b.textContent=label; b.onclick=()=>{if(!original.width || busy)return; const x=part===2?Math.floor(original.width/2):0; const w=part===0?original.width:part===1?Math.ceil(original.width/2):original.width-x; src.width=w; src.height=original.height; sx.drawImage(original,x,0,w,original.height,0,0,w,original.height); resetImage();}; cropRow.appendChild(b); } $('status').before(cropRow); function yellow(b, pixels) { const x0=Math.max(0,Math.floor(b.x0-2)), x1=Math.min(src.width,Math.ceil(b.x1+2)), h=b.y1-b.y0, y0=Math.max(0,Math.floor(b.y0-h*.2)), y1=Math.min(src.height,Math.ceil(b.y1+h*.35)); let n=0, hit=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2){ const i=(y*src.width+x)*4, r=pixels[i], g=pixels[i+1], bl=pixels[i+2]; n++; if(r>140 && g>120 && bl<r*.78 && bl<g*.78 && r>g*.78) hit++; } return n>0 && hit/n>.035; }
-function underline(b,pixels) { const h=Math.max(1,b.y1-b.y0), x0=Math.max(0,Math.floor(b.x0)), x1=Math.min(src.width,Math.ceil(b.x1)), y0=Math.max(0,Math.floor(b.y1-h*.12)), y1=Math.min(src.height,Math.ceil(b.y1+h*.55)); if(x1-x0<16)return false; const levels=[]; for(let yy=y0;yy<y1;yy+=2) for(let xx=x0;xx<x1;xx+=2){const j=(yy*src.width+xx)*4; levels.push((pixels[j]+pixels[j+1]+pixels[j+2])/3);} levels.sort((a,b)=>a-b); const cutoff=Math.min(140,levels[Math.floor(levels.length*.8)]-25); for(let slope=-.12;slope<=.12;slope+=.03) for(let y=y0;y<y1;y++){ let run=0,best=0; for(let x=x0;x<x1;x++){ const i=(Math.max(0,Math.min(src.height-1,Math.round(y+slope*(x-x0))))*src.width+x)*4; if((pixels[i]+pixels[i+1]+pixels[i+2])/3<cutoff && pixels[i+1]<140 && pixels[i+2]<140){run++; best=Math.max(best,run);}else run=0; } if(best>=Math.max(12,(x1-x0)*.5))return true; } return false; }
-const endsSentence = s => /[.!?][”’"')]*$/.test(s);
-$('scan').onclick = async () => { if(busy)return; busy=true; $('scan').disabled=true; $('sample').disabled=true; $('file').disabled=true; $('confirmArea').hidden=true; words=[]; drafts={}; let worker; try {
-$('status').textContent='正在加载本地识别模型…';
-worker=await Tesseract.createWorker('eng',1,{workerPath:'./node_modules/tesseract.js/dist/worker.min.js',corePath:'./node_modules/tesseract.js-core',langPath:'./node_modules/@tesseract.js-data/eng/4.0.0_best_int',workerBlobURL:false,cacheMethod:'none',logger:m=>{ $('status').textContent='识别中：'+m.status+' '+Math.round((m.progress||0)*100)+'%'; }});
-const result=await worker.recognize(src,{}, {text:true,blocks:true}), pixels=sx.getImageData(0,0,src.width,src.height).data; let lineBase=0;
-for(const block of result.data.blocks||[]) for(const p of block.paragraphs||[]) { const flat=[]; for(const line of p.lines||[]){ const lineId=lineBase++; for(const w of line.words||[]) flat.push({text:w.text,bbox:w.bbox,line:lineId}); } flat.forEach((w,i)=>{ let a=i,b=i; while(a>0 && !endsSentence(flat[a-1].text))a--; while(b<flat.length-1 && !endsSentence(flat[b].text))b++; words.push({...w,id:words.length,sentence:flat.slice(a,b+1).map(v=>v.text).join(' '),selected:markHit(w.bbox)}); }); }
-draw(); renderResults(); $('confirmArea').hidden=false; $('status').textContent=words.length ? '识别到 '+words.length+' 个词，请核对勾选结果和原句并补选遗漏。' : '没有识别到文字，请换一张清晰图片。';
-} catch(e) { console.error(e); $('status').textContent='识别失败：'+String(e); } finally { if(worker) await worker.terminate(); busy=false; $('scan').disabled=false; $('sample').disabled=false; $('file').disabled=false; } };
-function draw(){if(!src.width||!src.height)return; px.clearRect(0,0,preview.width,preview.height); px.drawImage(src,0,0); px.save(); px.strokeStyle='rgba(215,63,69,.55)'; px.fillStyle='rgba(215,63,69,.55)'; px.lineWidth=Math.max(5,src.width/120); px.lineCap='round'; px.lineJoin='round'; for(const path of marks){if(!path.length)continue; px.beginPath(); if(path.length===1){px.arc(path[0].x,path[0].y,px.lineWidth/2,0,2*Math.PI); px.fill();}else{px.moveTo(path[0].x,path[0].y); for(const p of path.slice(1))px.lineTo(p.x,p.y); px.stroke();}} px.restore();}
-let activePointer=null; function penPoint(e){const r=preview.getBoundingClientRect(); return {x:Math.max(0,Math.min(preview.width,(e.clientX-r.left)*preview.width/r.width)),y:Math.max(0,Math.min(preview.height,(e.clientY-r.top)*preview.height/r.height))};} function addPoint(e){const p=penPoint(e), q=activeStroke[activeStroke.length-1], n=Math.max(1,Math.ceil(Math.hypot(p.x-q.x,p.y-q.y)/2)); for(let i=1;i<=n;i++)activeStroke.push({x:q.x+(p.x-q.x)*i/n,y:q.y+(p.y-q.y)*i/n});} preview.onpointerdown=e=>{if(!penOn||busy||!src.width||activeStroke||(e.pointerType==='mouse'&&e.button!==0))return; e.preventDefault(); activePointer=e.pointerId; activeStroke=[penPoint(e)]; marks.push(activeStroke); preview.setPointerCapture(e.pointerId); draw();}; preview.onpointermove=e=>{if(!activeStroke||e.pointerId!==activePointer)return; e.preventDefault(); addPoint(e); draw();}; preview.onpointerup=e=>{if(!activeStroke||e.pointerId!==activePointer)return; e.preventDefault(); addPoint(e); activeStroke=null; activePointer=null; updateMarks();}; preview.onpointercancel=e=>{if(!activeStroke||e.pointerId!==activePointer)return; activeStroke=null; activePointer=null; updateMarks();};
-function field(parent,label,value,kind,onChange) { const l=document.createElement('label'), f=document.createElement(kind==='textarea'?'textarea':'input'); l.textContent=label; f.value=value||''; f.oninput=()=>onChange(f.value); l.appendChild(f); parent.appendChild(l); return f; }
-function renderResults() { groups=[]; for(const w of words){ if(!w.selected)continue; const last=groups[groups.length-1], prev=last && last[last.length-1]; if(prev && prev.line===w.line && prev.id+1===w.id) last.push(w); else groups.push([w]); }
-const root=$('results'); root.replaceChildren(); const choose=document.createElement('div'); choose.className='row'; const label=document.createElement('p'); label.textContent='也可在这里点词增减：'; root.append(label,choose); for(const w of words){ const b=document.createElement('button'); b.textContent=(w.selected?'✓ ':'')+w.text; b.onclick=()=>{w.selected=!w.selected; draw(); renderResults();}; choose.appendChild(b); }
-if(!groups.length){ const p=document.createElement('p'); p.textContent='还没有选中词，请点击图片或上方词语。'; root.appendChild(p); }
-for(const g of groups){ const key=g.map(w=>w.id).join('-'); if(!drafts[key]) drafts[key]={word:g.map(w=>w.text).join(' ').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g,''),meaning:'',sentence:g[0].sentence}; const d=drafts[key], card=document.createElement('div'); card.className='item'; field(card,'单词或词组',d.word,'input',v=>d.word=v); field(card,'释义',d.meaning,'input',v=>d.meaning=v); field(card,'原句',d.sentence,'textarea',v=>d.sentence=v); root.appendChild(card); } $('save').disabled=!groups.length;
+function persist() { try { localStorage.setItem(KEY, JSON.stringify(book)); showCount(); return true; } catch(e) { alert('保存失败：浏览器存储不可用或空间不足。'); return false; } }
+
+function showCount() {
+  $('count').textContent = '已收录 ' + book.filter(entry => !entry.archived).length + ' 条';
 }
+
+const marks = [];
+const original = document.createElement('canvas');
+original.width = original.height = 0;
+let activeStroke = null;
+let penOn = false;
+let part = 0;
+let drawingFrame = 0;
+
+function updateTools() {
+  $('browse').setAttribute('aria-pressed', String(!penOn));
+  $('pen').setAttribute('aria-pressed', String(penOn));
+  $('pen').disabled = busy;
+  $('undo').disabled = $('clear').disabled = busy || !marks.length;
+  $('modeHint').textContent = penOn ? '划过目标词，点「浏览」可滑动' : '可滑动、双指缩放，点「画笔」划词';
+  $('markCount').textContent = marks.length + ' 笔';
+  preview.classList.toggle('drawing', penOn);
+}
+
+function cancelStroke(e) {
+  if (!activeStroke || (e && e.pointerId !== activeStroke.id)) return;
+  const id = activeStroke.id;
+  activeStroke = null;
+  if (preview.hasPointerCapture(id)) preview.releasePointerCapture(id);
+  requestDraw();
+}
+
+function setPen(enabled) {
+  if (!enabled) cancelStroke();
+  penOn = enabled && !busy && !$('editor').hidden;
+  updateTools();
+}
+
+$('browse').onclick = () => setPen(false);
+$('pen').onclick = () => setPen(!penOn);
+$('undo').onclick = () => {
+  if (busy || !marks.length) return;
+  cancelStroke();
+  marks.pop();
+  updateMarks();
+};
+$('clear').onclick = () => {
+  if (busy || !marks.length || !confirm('清空所有笔迹？手动选词会保留。')) return;
+  cancelStroke();
+  marks.length = 0;
+  updateMarks();
+};
+window.addEventListener('blur', () => cancelStroke());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) setPen(false);
+});
+
+function markHit(box) {
+  return marks.some(path => path.some(p =>
+    p.x >= box.x0 - 1 && p.x <= box.x1 + 1 && p.y >= box.y0 - 1 && p.y <= box.y1 + 1));
+}
+
+function updateMarks() {
+  updateTools();
+  if (words.length) {
+    for (const word of words) word.selected = word.manual ?? markHit(word.bbox);
+    renderResults();
+  }
+  requestDraw();
+}
+
+function canReplaceImage() {
+  return !(marks.length || words.length) || confirm('更换图片或分栏会清除当前笔迹和未保存的识别结果，继续吗？');
+}
+
+function loadPart(next) {
+  setPen(false);
+  part = next;
+  const half = Math.floor(original.width / 2);
+  const x = part === 2 ? half : 0;
+  src.width = part === 0 ? original.width : Math.ceil(original.width / 2);
+  src.height = original.height;
+  sx.drawImage(original, x, 0, src.width, src.height, 0, 0, src.width, src.height);
+  marks.length = 0;
+  words = [];
+  drafts = {};
+  groups = [];
+  $('results').replaceChildren();
+  $('tokens').replaceChildren();
+  $('intro').hidden = $('sample').hidden = $('confirmArea').hidden = true;
+  $('crop').hidden = $('editor').hidden = $('scan').hidden = false;
+  $('pickText').textContent = '换图';
+  $('status').textContent = '';
+  preview.width = src.width;
+  preview.height = src.height;
+  for (const b of $('crop').children) b.setAttribute('aria-pressed', String(+b.dataset.part === part));
+  setBusy(false);
+  draw();
+}
+
+for (const b of $('crop').children) {
+  b.onclick = () => {
+    if (!busy && part !== +b.dataset.part && canReplaceImage()) loadPart(+b.dataset.part);
+  };
+}
+
+function setBusy(value) {
+  busy = value;
+  $('sample').disabled = $('file').disabled = busy;
+  $('scan').disabled = busy || !original.width;
+  for (const b of $('crop').children) b.disabled = busy;
+  setPen(false);
+}
+
+$('sample').onclick = () => {
+  if (busy) return;
+  original.width = 1000;
+  original.height = 320;
+  const ctx = original.getContext('2d');
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, 1000, 320);
+  ctx.font = '54px Georgia, serif';
+  ctx.fillStyle = '#182923';
+  ctx.fillText('The vivid colors shine.', 68, 135);
+  ctx.fillText('A gentle breeze stirs the leaves.', 68, 222);
+  loadPart(0);
+};
+
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file || busy || !canReplaceImage()) return;
+  setBusy(true);
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
+    original.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    original.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    original.getContext('2d').drawImage(img, 0, 0, original.width, original.height);
+    loadPart(0);
+  } catch (error) {
+    $('status').textContent = '无法读取这张图片，请换一张试试。';
+    setBusy(false);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+
+function requestDraw() {
+  if (!drawingFrame) drawingFrame = requestAnimationFrame(draw);
+}
+
+function draw() {
+  drawingFrame = 0;
+  px.clearRect(0, 0, preview.width, preview.height);
+  px.drawImage(src, 0, 0);
+  px.save();
+  px.fillStyle = 'rgba(26, 171, 104, .21)';
+  for (const {selected, bbox} of words) {
+    if (selected) px.fillRect(bbox.x0, bbox.y0, bbox.x1 - bbox.x0, bbox.y1 - bbox.y0);
+  }
+  px.strokeStyle = px.fillStyle = 'rgba(215, 63, 69, .6)';
+  px.lineWidth = Math.max(5, src.width / 120);
+  px.lineCap = px.lineJoin = 'round';
+  for (const path of marks) drawStroke(path);
+  if (activeStroke) drawStroke(activeStroke.points);
+  px.restore();
+}
+
+function drawStroke(path) {
+  px.beginPath();
+  if (path.length === 1) {
+    px.arc(path[0].x, path[0].y, px.lineWidth / 2, 0, 2 * Math.PI);
+    px.fill();
+    return;
+  }
+  px.moveTo(path[0].x, path[0].y);
+  for (let i = 1; i < path.length; i++) px.lineTo(path[i].x, path[i].y);
+  px.stroke();
+}
+
+function penPoint(e) {
+  const r = preview.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(preview.width, (e.clientX - r.left) * preview.width / r.width)),
+    y: Math.max(0, Math.min(preview.height, (e.clientY - r.top) * preview.height / r.height))
+  };
+}
+
+function addPoint(e) {
+  const path = activeStroke.points;
+  const p = penPoint(e), q = path[path.length - 1];
+  const n = Math.ceil(Math.hypot(p.x - q.x, p.y - q.y) / 2);
+  for (let i = 1; i <= n; i++) path.push({x:q.x + (p.x - q.x)*i/n, y:q.y + (p.y - q.y)*i/n});
+}
+
+// Browsing must leave the entire gesture (including pointer capture) to the browser.
+preview.onpointerdown = e => {
+  if (!penOn || busy || !e.isPrimary || e.button !== 0 || activeStroke) return;
+  e.preventDefault();
+  preview.setPointerCapture(e.pointerId);
+  activeStroke = {id:e.pointerId, points:[penPoint(e)]};
+  requestDraw();
+};
+preview.onpointermove = e => {
+  if (e.pointerId !== activeStroke?.id) return;
+  addPoint(e);
+  requestDraw();
+};
+preview.onpointerup = e => {
+  if (e.pointerId !== activeStroke?.id) return;
+  addPoint(e);
+  marks.push(activeStroke.points);
+  activeStroke = null;
+  updateMarks();
+};
+preview.onpointercancel = preview.onlostpointercapture = cancelStroke;
+
+const endsSentence = s => /[.!?][”’"')]*$/.test(s);
+
+function collectWords(blocks) {
+  let lineBase = 0;
+  for (const block of blocks) {
+    for (const paragraph of block.paragraphs || []) {
+      const flat = [];
+      for (const line of paragraph.lines || []) {
+        const lineId = lineBase++;
+        for (const w of line.words || []) flat.push({text:w.text, bbox:w.bbox, line:lineId});
+      }
+      flat.forEach((w, i) => {
+        let a = i, b = i;
+        while (a > 0 && !endsSentence(flat[a-1].text)) a--;
+        while (b < flat.length-1 && !endsSentence(flat[b].text)) b++;
+        const sentence = flat.slice(a, b+1).map(v => v.text).join(' ');
+        words.push({...w, id:words.length, sentence, selected:markHit(w.bbox)});
+      });
+    }
+  }
+}
+
+$('scan').onclick = async () => {
+  if (busy || !original.width || words.length) return;
+  setBusy(true);
+  $('status').textContent = '正在加载英文识别模型…';
+  let worker;
+  try {
+    worker = await Tesseract.createWorker('eng', 1, {
+      workerPath:'./node_modules/tesseract.js/dist/worker.min.js',
+      corePath:'./node_modules/tesseract.js-core',
+      langPath:'./node_modules/@tesseract.js-data/eng/4.0.0_best_int',
+      workerBlobURL:false,
+      cacheMethod:'none',
+      logger: m => {
+        if (m.status === 'recognizing text') {
+          $('status').textContent = '正在识别英文 ' + Math.round((m.progress || 0) * 100) + '%';
+        }
+      }
+    });
+    const result = await worker.recognize(src, {}, {text:true, blocks:true});
+    collectWords(result.data.blocks || []);
+    if (!words.length) {
+      $('status').textContent = '没有识别到文字，请换一张清晰图片。';
+      return;
+    }
+    buildChoices();
+    renderResults();
+    $('choices').open = !groups.length;
+    $('scan').hidden = true;
+    $('confirmArea').hidden = false;
+    $('status').textContent = '识别到 ' + words.length + ' 个词。绿色底纹表示已选中。';
+    requestDraw();
+  } catch (error) {
+    console.error(error);
+    words = [];
+    $('status').textContent = '识别失败，笔迹已保留。请检查网络后重试。';
+  } finally {
+    setBusy(false);
+    if (worker) await worker.terminate();
+  }
+};
+
+function field(parent,label,value,kind,onChange) { const l=document.createElement('label'), f=document.createElement(kind==='textarea'?'textarea':'input'); l.textContent=label; f.value=value||''; f.oninput=()=>onChange(f.value); l.appendChild(f); parent.appendChild(l); return f; }
+
+function buildChoices() {
+  const root = $('tokens');
+  root.replaceChildren();
+  for (const w of words) {
+    const button = document.createElement('button');
+    button.textContent = w.text;
+    button.onclick = () => {
+      w.manual = w.selected = !w.selected;
+      renderResults();
+      requestDraw();
+    };
+    root.appendChild(button);
+  }
+}
+
+function renderResults() {
+  groups = [];
+  for (const w of words) {
+    $('tokens').children[w.id].setAttribute('aria-pressed', String(w.selected));
+    if (!w.selected) continue;
+    const last = groups[groups.length-1], prev = last && last[last.length-1];
+    if (prev && prev.line === w.line && prev.id + 1 === w.id) last.push(w);
+    else groups.push([w]);
+  }
+  const root = $('results');
+  root.replaceChildren();
+  $('selectedCount').textContent = groups.length + ' 条';
+  $('save').disabled = !groups.length;
+  if (!groups.length) {
+    const p = document.createElement('p');
+    p.textContent = '还没有选词。可以打开画笔划词，也可以从词列表里点选。';
+    root.appendChild(p);
+  }
+  for (const g of groups) {
+    const key = g.map(w => w.id).join('-');
+    if (!drafts[key]) {
+      const word = g.map(w => w.text).join(' ').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
+      drafts[key] = {word, meaning:'', sentence:g[0].sentence};
+    }
+    const d = drafts[key], card = document.createElement('div');
+    card.className = 'item';
+    field(card, '单词或词组', d.word, 'input', v => d.word = v);
+    field(card, '释义', d.meaning, 'input', v => d.meaning = v);
+    field(card, '原句', d.sentence, 'textarea', v => d.sentence = v);
+    root.appendChild(card);
+  }
+}
+
 function addEntries(entries) { const before=book.slice(); let added=0, skipped=0; for(const e of entries){ const word=e.word.trim(); if(!word || book.some(v=>v.word.toLowerCase()===word.toLowerCase())) { skipped++; continue; } book.push({word,meaning:e.meaning.trim(),sentence:e.sentence.trim(),archived:false}); added++; } if(!persist()){book=before; return null;} return {added,skipped}; }
-$('save').onclick = () => { const entries=groups.map(g=>drafts[g.map(w=>w.id).join('-')]); const result=addEntries(entries); if(result){ $('status').textContent='新增 '+result.added+' 条，跳过 '+result.skipped+' 条空白或重复项。'; $('confirmArea').hidden=true; words=[]; draw(); } };
+
+$('save').onclick = () => {
+  const entries = groups.map(g => drafts[g.map(w => w.id).join('-')]);
+  const result = addEntries(entries);
+  if (result) {
+    $('status').textContent = '新增 ' + result.added + ' 条，跳过 ' + result.skipped + ' 条空白或重复项。';
+    $('confirmArea').hidden = true;
+    $('scan').hidden = false;
+    $('tokens').replaceChildren();
+    $('results').replaceChildren();
+    words = [];
+    drafts = {};
+    groups = [];
+    setPen(false);
+    requestDraw();
+  }
+};
+
 function renderBook() { const root=$('booklist'); root.replaceChildren(); const active=book.filter(v=>!v.archived).length, title=document.createElement('p'); title.textContent='共 '+active+' 条（归档 '+(book.length-active)+' 条）'; root.appendChild(title); book.forEach((entry,i)=>{ const card=document.createElement('div'); card.className='item'; const heading=document.createElement('h3'); heading.textContent=entry.archived?'已归档':'词条'; card.appendChild(heading); const tmp={...entry}; field(card,'单词或词组',tmp.word,'input',v=>tmp.word=v); field(card,'释义',tmp.meaning,'input',v=>tmp.meaning=v); field(card,'原句',tmp.sentence,'textarea',v=>tmp.sentence=v); const row=document.createElement('div'); row.className='row'; const save=document.createElement('button'); save.textContent='保存修改'; save.onclick=()=>{ if(!tmp.word.trim()){alert('单词不能为空');return;} const old=book[i]; book[i]={...tmp,word:tmp.word.trim(),meaning:tmp.meaning.trim(),sentence:tmp.sentence.trim()}; if(!persist())book[i]=old; renderBook(); }; const archive=document.createElement('button'); archive.textContent=entry.archived?'恢复':'归档'; archive.onclick=()=>{ entry.archived=!entry.archived; if(!persist())entry.archived=!entry.archived; renderBook(); }; row.append(save,archive); card.appendChild(row); root.appendChild(card); }); }
 $('manualSave').onclick=()=>{ const result=addEntries([{word:$('manualWord').value,meaning:$('manualMeaning').value,sentence:$('manualSentence').value}]); if(result){ alert('新增 '+result.added+' 条，跳过 '+result.skipped+' 条空白或重复项。'); if(result.added){ $('manualWord').value=''; $('manualMeaning').value=''; $('manualSentence').value=''; } renderBook(); } };
 $('export').onclick=()=>{ const blob=new Blob([JSON.stringify({version:1,entries:book},null,2)],{type:'application/json'}), url=URL.createObjectURL(blob), a=document.createElement('a'); a.href=url; a.download='huaciben-backup.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); };
@@ -39,6 +367,23 @@ function current() { const active=book.filter(v=>!v.archived); if(!active.length
 function showReview(){ const active=book.filter(v=>!v.archived), item=current(); $('answer').value=''; $('feedback').textContent=''; $('check').disabled=!item; $('next').disabled=!item; $('speak').disabled=!item; if(!item){ $('reviewPrompt').textContent='单词本还是空的，先添加词条。'; return; } const escaped=item.word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), pattern=new RegExp(escaped,'i'); const masked=item.sentence.replace(pattern,'______'); const clue=$('mode').value==='sentence' && item.sentence && masked!==item.sentence ? masked : (item.meaning || '暂无释义，请听发音或回词库补充。'); $('reviewPrompt').textContent=(reviewIndex+1)+' / '+active.length+'　'+clue; }
 $('mode').onchange=showReview; $('next').onclick=()=>{reviewIndex++; showReview();}; $('check').onclick=()=>{ const item=current(); if(!item)return; const norm=s=>s.trim().replace(/\s+/g,' ').toLowerCase(); $('feedback').textContent=norm($('answer').value)===norm(item.word)?'正确！':'再看看：'+item.word; };
 $('speak').onclick=()=>{ const item=current(); if(!item || !window.speechSynthesis)return; const voice=speechSynthesis.getVoices().find(v=>v.localService && /^en/i.test(v.lang)); if(!voice){ $('feedback').textContent='没有可用的本地英语语音。'; return; } const u=new SpeechSynthesisUtterance(item.word); u.voice=voice; u.lang=voice.lang; speechSynthesis.cancel(); speechSynthesis.speak(u); };
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ for(const id of ['scanPane','bookPane','reviewPane']) $(id).hidden=id!==b.dataset.tab; if(b.dataset.tab==='bookPane')renderBook(); if(b.dataset.tab==='reviewPane')showReview(); });
-renderBook(); showReview();
 
+$('answer').onkeydown = e => {
+  if (e.key === 'Enter' && !e.isComposing) $('check').click();
+};
+const tabs = document.querySelectorAll('[data-tab]');
+for (const button of tabs) {
+  button.onclick = () => {
+    setPen(false);
+    for (const tab of tabs) {
+      $(tab.dataset.tab).hidden = tab !== button;
+      if (tab === button) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    }
+    if (button.dataset.tab === 'bookPane') renderBook();
+    if (button.dataset.tab === 'reviewPane') showReview();
+  };
+}
+showCount();
+renderBook();
+showReview();

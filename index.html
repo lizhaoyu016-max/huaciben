@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'">
+<title>划词本 · 本地测试</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;background:#f6f4ee;color:#243b35;font:16px/1.5 system-ui,-apple-system,sans-serif} main{max-width:760px;margin:auto;padding:20px 16px 56px} header{padding:12px 0} h1{font-size:28px;margin:0} h2{font-size:21px;margin:0 0 12px} p{margin:8px 0} .muted{color:#63766e;font-size:14px} nav,.row{display:flex;gap:8px;flex-wrap:wrap} button,.file{border:0;border-radius:12px;padding:11px 15px;background:#dcebe2;color:#21483b;font:inherit;font-weight:650;cursor:pointer} button.primary,.file{background:#245d49;color:white} button:disabled{opacity:.45;cursor:default} .card{background:white;border:1px solid #e3ebe5;border-radius:18px;padding:18px;margin-top:14px;box-shadow:0 4px 16px #243b350a} input,textarea,select{display:block;width:100%;border:1px solid #cbdad0;border-radius:10px;padding:10px;font:inherit;margin:4px 0 12px} textarea{min-height:68px;resize:vertical} label{font-size:14px;font-weight:600} canvas{display:block;width:100%;height:auto;border-radius:10px;border:1px solid #d8e3da;touch-action:manipulation} .item{border:1px solid #d9e6dd;border-radius:12px;padding:12px;margin:10px 0} .item h3{margin:0 0 6px} .badge{font-size:12px;background:#f5ddbc;padding:2px 8px;border-radius:20px} #status,#feedback{min-height:24px} .file input{display:none}
+</style>
+</head>
+<body><main>
+<header><span class="badge">本地测试版</span><h1>划词本</h1><p class="muted">把阅读里的词，带到复习里。</p></header>
+<nav><button data-tab="scanPane">拍照识词</button><button data-tab="bookPane">单词本</button><button data-tab="reviewPane">刷单词</button></nav>
+<section id="scanPane" class="card">
+<h2>① 选择图片</h2><p class="muted">实验性识别黄色标记；黑色直线也会尝试识别，可能漏选或误选。请逐词核对，可点图补选或取消。图片在此页面中处理，不会被保存到词库。</p>
+<div class="row"><label class="file">拍照或选图<input id="file" type="file" accept="image/*"></label><button id="sample">生成模拟图</button><button id="scan" class="primary" disabled>识别并圈出</button></div>
+<p id="status" role="status">先选择一张图片。</p><canvas id="source" hidden></canvas><canvas id="preview" hidden></canvas>
+<div id="confirmArea" hidden><h2>② 核对并修改</h2><p class="muted">红圈为待入库词；点图上的词可增减。同一行相邻选词会合成词组。释义需自己填写，句子可修正。</p><div id="results"></div><button id="save" class="primary">OK，加入单词本</button></div>
+</section>
+<section id="bookPane" class="card" hidden><h2>单词本</h2><p class="muted">数据仅保存在当前浏览器。清除浏览器数据会丢失，请定期导出备份。</p><div class="row"><button id="export">导出备份</button></div><div id="booklist"></div>
+<details><summary>手动添加</summary><label>单词或词组<input id="manualWord"></label><label>释义<input id="manualMeaning"></label><label>原句<textarea id="manualSentence"></textarea></label><button id="manualSave">加入单词本</button></details></section>
+<section id="reviewPane" class="card" hidden><h2>刷单词</h2><label>练习方式<select id="mode"><option value="sentence">原句填空</option><option value="spelling">看释义拼写</option></select></label><p id="reviewPrompt"></p><div class="row"><button id="speak">听发音</button></div><label>答案<input id="answer" autocomplete="off" autocapitalize="off"></label><div class="row"><button id="check" class="primary">检查</button><button id="next">下一个</button></div><p id="feedback" role="status"></p></section>
+<p class="muted">测试版：自动识别可能漏选或误选；请在入库前核对。尚未验证手机兼容性。</p>
+</main><script src="./node_modules/tesseract.js/dist/tesseract.min.js"></script><script src="./app.js"></script></body></html>
+
